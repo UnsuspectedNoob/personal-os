@@ -2,21 +2,24 @@
 
 import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
-import { usePOS, CoreValue } from '@/app/context/POSContext'; // Adjust path based on your folder structure
+import { usePOS, CoreValue } from '@/app/context/POSContext';
 import {
   Cpu, ShieldAlert, Lock, Unlock, Save, RotateCcw,
-  Terminal, BookOpen, ChevronRight, AlertTriangle, Plus, X
+  Terminal, BookOpen, ChevronRight, AlertTriangle, Plus, X,
+  HardDrive, Download, Upload
 } from 'lucide-react';
 
 export default function CoreView() {
-  const { coreValues, vision, updateCore, resetSystem } = usePOS();
+  const { coreValues, vision, updateCore, resetSystem, createBackup, restoreBackup } = usePOS();
 
-  // Local state for editing
   const [isRootAccess, setIsRootAccess] = useState(false);
   const [localValues, setLocalValues] = useState<CoreValue[]>([]);
   const [localVision, setLocalVision] = useState('');
 
-  // Sync local state with global on load
+  // Backup State
+  const [backupData, setBackupData] = useState('');
+  const [importData, setImportData] = useState('');
+
   useEffect(() => {
     setLocalValues(coreValues);
     setLocalVision(vision);
@@ -24,7 +27,7 @@ export default function CoreView() {
 
   const handleSave = () => {
     updateCore(localValues, localVision);
-    setIsRootAccess(false); // Lock kernel after save
+    setIsRootAccess(false);
   };
 
   const handleValueChange = (id: string, field: keyof CoreValue, text: string) => {
@@ -40,10 +43,26 @@ export default function CoreView() {
     setLocalValues(prev => prev.filter(v => v.id !== id));
   };
 
+  const handleBackup = () => {
+    const data = createBackup();
+    setBackupData(data);
+  };
+
+  const handleRestore = () => {
+    if (confirm("WARNING: Restoring will overwrite ALL current data. Proceed?")) {
+      const success = restoreBackup(importData);
+      if (success) {
+        alert("System restored successfully. Rebooting...");
+        window.location.reload();
+      } else {
+        alert("Restore failed. Invalid JSON.");
+      }
+    }
+  };
+
   return (
     <div className="min-h-screen bg-gray-950 text-gray-100 font-sans p-8 selection:bg-emerald-500/30">
 
-      {/* --- Header --- */}
       <header className="mb-10 flex items-center justify-between border-b border-gray-800 pb-6">
         <div>
           <h1 className="text-2xl font-bold text-white tracking-tight flex items-center gap-3">
@@ -74,7 +93,7 @@ export default function CoreView() {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
 
-        {/* --- Left Column: Value Layer (The Constitution) --- */}
+        {/* --- Value Layer --- */}
         <div className="lg:col-span-1 space-y-6">
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
@@ -128,72 +147,92 @@ export default function CoreView() {
                 )}
               </div>
             ))}
-
-            {localValues.length === 0 && (
-              <div className="p-6 border-2 border-dashed border-gray-800 rounded-lg text-center">
-                <p className="text-gray-500 text-sm">Kernel Panic: No Values Found.</p>
-                <p className="text-xs text-gray-600 mt-1">Switch to Sudo mode to define Constitution.</p>
-              </div>
-            )}
           </div>
         </div>
 
-        {/* --- Right Column: Vision Layer (The North Star) --- */}
-        <div className="lg:col-span-2 flex flex-col h-full">
-          <div className="flex items-center justify-between mb-6">
-            <h2 className="text-sm font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
-              <BookOpen className="w-4 h-4" /> Vision Layer
+        {/* --- Vision Layer --- */}
+        <div className="lg:col-span-2 flex flex-col h-full space-y-8">
+          <div className="flex-1 flex flex-col">
+            <div className="flex items-center justify-between mb-6">
+              <h2 className="text-sm font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2">
+                <BookOpen className="w-4 h-4" /> Vision Layer
+              </h2>
+              <span className="text-[10px] font-mono text-gray-600">
+                {isRootAccess ? 'WRITE MODE (MARKDOWN SUPPORTED)' : 'READ ONLY'}
+              </span>
+            </div>
+
+            <div className={`
+                flex-1 rounded-xl border overflow-hidden flex flex-col min-h-[300px]
+                ${isRootAccess ? 'border-red-500/30 shadow-[0_0_30px_-10px_rgba(239,68,68,0.1)]' : 'border-gray-800 bg-gray-900/50'}
+            `}>
+              <div className="bg-gray-900 border-b border-gray-800 p-2 flex items-center gap-2 px-4">
+                <div className="flex gap-1.5">
+                  <div className="w-2.5 h-2.5 rounded-full bg-red-500/20"></div>
+                  <div className="w-2.5 h-2.5 rounded-full bg-yellow-500/20"></div>
+                  <div className="w-2.5 h-2.5 rounded-full bg-green-500/20"></div>
+                </div>
+                <div className="ml-4 text-[10px] font-mono text-gray-500 flex items-center gap-2">
+                  <Terminal className="w-3 h-3" />
+                  ~/sys/core/vision.md
+                </div>
+              </div>
+
+              {isRootAccess ? (
+                <textarea
+                  value={localVision}
+                  onChange={(e) => setLocalVision(e.target.value)}
+                  className="flex-1 w-full bg-gray-950 p-6 text-gray-300 font-mono text-sm outline-none resize-none leading-relaxed"
+                  placeholder="# Future Self Description..."
+                  spellCheck={false}
+                />
+              ) : (
+                <div className="flex-1 w-full bg-gray-950/50 p-8 text-gray-300 font-sans text-base leading-relaxed whitespace-pre-wrap">
+                  {localVision || <span className="text-gray-600 italic">Vision layer empty. Initialize via Sudo mode.</span>}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* --- System Recovery Partition --- */}
+          <div className="border-t border-gray-800 pt-8">
+            <h2 className="text-sm font-bold text-gray-400 uppercase tracking-wider flex items-center gap-2 mb-4">
+              <HardDrive className="w-4 h-4" /> Recovery Partition (Backup/Restore)
             </h2>
-            <span className="text-[10px] font-mono text-gray-600">
-              {isRootAccess ? 'WRITE MODE (MARKDOWN SUPPORTED)' : 'READ ONLY'}
-            </span>
-          </div>
 
-          <div className={`
-            flex-1 rounded-xl border overflow-hidden flex flex-col
-            ${isRootAccess ? 'border-red-500/30 shadow-[0_0_30px_-10px_rgba(239,68,68,0.1)]' : 'border-gray-800 bg-gray-900/50'}
-          `}>
-            {/* Fake Terminal Header */}
-            <div className="bg-gray-900 border-b border-gray-800 p-2 flex items-center gap-2 px-4">
-              <div className="flex gap-1.5">
-                <div className="w-2.5 h-2.5 rounded-full bg-red-500/20"></div>
-                <div className="w-2.5 h-2.5 rounded-full bg-yellow-500/20"></div>
-                <div className="w-2.5 h-2.5 rounded-full bg-green-500/20"></div>
+            <div className="grid grid-cols-2 gap-6">
+              <div className="bg-gray-900 p-4 rounded-lg border border-gray-800">
+                <div className="flex justify-between items-center mb-3">
+                  <span className="text-xs font-bold text-emerald-500">Create Snapshot</span>
+                  <button onClick={handleBackup} className="text-[10px] flex items-center gap-1 bg-emerald-900/30 text-emerald-400 px-2 py-1 rounded hover:bg-emerald-900/50">
+                    <Download className="w-3 h-3" /> Generate
+                  </button>
+                </div>
+                <textarea
+                  readOnly
+                  value={backupData}
+                  placeholder="Click Generate to create a system dump..."
+                  className="w-full h-24 bg-black border border-gray-800 rounded p-2 text-[10px] font-mono text-gray-500 outline-none resize-none"
+                />
               </div>
-              <div className="ml-4 text-[10px] font-mono text-gray-500 flex items-center gap-2">
-                <Terminal className="w-3 h-3" />
-                ~/sys/core/vision.md
+
+              <div className="bg-gray-900 p-4 rounded-lg border border-gray-800">
+                <div className="flex justify-between items-center mb-3">
+                  <span className="text-xs font-bold text-red-500">Restore Snapshot</span>
+                  <button onClick={handleRestore} className="text-[10px] flex items-center gap-1 bg-red-900/30 text-red-400 px-2 py-1 rounded hover:bg-red-900/50">
+                    <Upload className="w-3 h-3" /> Flash
+                  </button>
+                </div>
+                <textarea
+                  value={importData}
+                  onChange={(e) => setImportData(e.target.value)}
+                  placeholder="Paste JSON snapshot here..."
+                  className="w-full h-24 bg-black border border-gray-800 rounded p-2 text-[10px] font-mono text-gray-300 outline-none resize-none focus:border-red-900/50"
+                />
               </div>
             </div>
-
-            {isRootAccess ? (
-              <textarea
-                value={localVision}
-                onChange={(e) => setLocalVision(e.target.value)}
-                className="flex-1 w-full bg-gray-950 p-6 text-gray-300 font-mono text-sm outline-none resize-none leading-relaxed"
-                placeholder="# Future Self Description..."
-                spellCheck={false}
-              />
-            ) : (
-              <div className="flex-1 w-full bg-gray-950/50 p-8 text-gray-300 font-sans text-base leading-relaxed whitespace-pre-wrap">
-                {localVision || <span className="text-gray-600 italic">Vision layer empty. Initialize via Sudo mode.</span>}
-              </div>
-            )}
           </div>
 
-          {/* Contextual Help */}
-          {isRootAccess && (
-            <div className="mt-4 p-4 bg-red-500/5 border border-red-500/20 rounded flex items-start gap-3">
-              <AlertTriangle className="w-5 h-5 text-red-500 flex-shrink-0" />
-              <div>
-                <h4 className="text-xs font-bold text-red-400 uppercase">Warning: Kernel Modification</h4>
-                <p className="text-[10px] text-red-400/70 mt-1">
-                  Changing Core Values will invalidate the alignment of existing Goals in the Architecture.
-                  Ensure all downstream components are re-validated during the next Level 4 Evolve Loop.
-                </p>
-              </div>
-            </div>
-          )}
         </div>
 
       </div>

@@ -1,4 +1,5 @@
-"use client"
+"use client";
+
 import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePOS, DatabaseType } from '@/app/context/POSContext';
@@ -6,7 +7,8 @@ import {
   Plus, X, Move, ZoomIn, ZoomOut, Crosshair, Database,
   PlayCircle, Shield, Box, Check, Trash2, PanelLeft,
   Maximize2, Terminal, Zap, ArrowRight, Repeat,
-  ChevronRight, Lock, Unlock, AlertCircle, List, CheckCircle2
+  ChevronRight, Lock, Unlock, AlertCircle, List, CheckCircle2, Eraser,
+  Play, Square, Clock, Send
 } from 'lucide-react';
 
 const GRID_START_HOUR = 5;
@@ -39,8 +41,18 @@ const DB_CONFIG: Record<DatabaseType, { color: string, label: string, icon: any,
   MAINTENANCE: { color: 'bg-slate-600', borderColor: 'border-slate-400', label: 'ADMIN (Maintenance)', icon: Database },
 };
 
+// Helper: Format seconds to MM:SS
+const formatTime = (ms: number) => {
+  const totalSeconds = Math.floor(ms / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  if (hours > 0) return `${hours}:${minutes.toString().padStart(2, '0')}:${seconds.toString().padStart(2, '0')}`;
+  return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+};
+
 export default function WeekViewOS() {
-  const { goals, addGoal, updateGoal, schedule, scheduleTask, updateScheduleItem, deleteScheduleItem, toggleTaskComplete, toggleSubtask, getBacklog, getTaskById, fixedBlocks } = usePOS();
+  const { goals, addGoal, updateGoal, schedule, scheduleTask, updateScheduleItem, deleteScheduleItem, toggleTaskComplete, toggleSubtask, getBacklog, getTaskById, fixedBlocks, clearCompletedSchedule, activeSession, startSession, stopSession, addTaskLog } = usePOS();
   const backlog = getBacklog();
 
   const [cellWidth, setCellWidth] = useState(60);
@@ -51,10 +63,15 @@ export default function WeekViewOS() {
   const [wizardStep, setWizardStep] = useState<WizardStep>('IDLE');
 
   const [selectedTaskInstance, setSelectedTaskInstance] = useState<string | null>(null);
+  // Local state for log input in modal
+  const [newLog, setNewLog] = useState('');
 
   const [dragOp, setDragOp] = useState<DragOperation | null>(null);
   const [dropPreview, setDropPreview] = useState<DropPreview | null>(null);
   const [resizingItem, setResizingItem] = useState<{ instanceId: string, startX: number, initialDuration: number } | null>(null);
+
+  // Timer State for HUD
+  const [elapsedTime, setElapsedTime] = useState(0);
 
   const gridRef = useRef<HTMLDivElement>(null);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -65,6 +82,19 @@ export default function WeekViewOS() {
     const timer = setInterval(() => setNow(new Date()), 60000);
     return () => clearInterval(timer);
   }, []);
+
+  // Timer Tick
+  useEffect(() => {
+    let interval: NodeJS.Timeout;
+    if (activeSession) {
+      interval = setInterval(() => {
+        setElapsedTime(Date.now() - activeSession.startTime);
+      }, 1000);
+    } else {
+      setElapsedTime(0);
+    }
+    return () => clearInterval(interval);
+  }, [activeSession]);
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -138,6 +168,13 @@ export default function WeekViewOS() {
     if (isNewGoal) addGoal(updatedGoal); else updateGoal(updatedGoal);
     setTerminalInput('');
     setIsTerminalOpen(false);
+  };
+
+  const handleLogSubmit = (e: React.FormEvent, taskId: string) => {
+    e.preventDefault();
+    if (!newLog.trim()) return;
+    addTaskLog(taskId, newLog);
+    setNewLog('');
   };
 
   const startCommitProtocol = () => {
@@ -256,8 +293,28 @@ export default function WeekViewOS() {
 
   const selectedData = getSelectedTaskData();
 
+  // Resolve active task name if one is running
+  const activeTaskTitle = activeSession ? getTaskById(activeSession.taskId)?.title : '';
+
   return (
     <div className="flex h-screen w-full bg-gray-950 text-gray-100 font-sans overflow-hidden selection:bg-emerald-500/30" onDragEnd={cleanupDrag}>
+
+      {/* --- [NEW] HEADS UP DISPLAY (HUD) --- */}
+      {activeSession && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 bg-black/90 border border-emerald-500/50 rounded-full px-6 py-2 shadow-[0_0_30px_-5px_rgba(16,185,129,0.4)] flex items-center gap-4 animate-pulse border-t-2 border-t-emerald-400">
+          <div className="w-2 h-2 bg-red-500 rounded-full animate-ping"></div>
+          <div className="flex flex-col items-start">
+            <span className="text-[10px] text-emerald-500 uppercase font-bold tracking-widest">Execution Mode</span>
+            <span className="text-sm font-bold text-white truncate max-w-[200px]">{activeTaskTitle}</span>
+          </div>
+          <div className="font-mono text-xl font-bold text-emerald-400 w-24 text-right">
+            {formatTime(elapsedTime)}
+          </div>
+          <button onClick={stopSession} className="bg-red-900/50 hover:bg-red-600 text-red-200 p-1 rounded-full transition-colors">
+            <Square className="w-4 h-4 fill-current" />
+          </button>
+        </div>
+      )}
 
       {isTerminalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-150">
@@ -287,10 +344,11 @@ export default function WeekViewOS() {
         </div>
       )}
 
+      {/* --- Task Detail Modal (Script Engine) --- */}
       {selectedData && selectedData.task && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm animate-in fade-in duration-150" onClick={() => setSelectedTaskInstance(null)}>
-          <div className="w-[500px] bg-gray-900 border border-gray-700 rounded-xl shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
-            <div className="p-6 border-b border-gray-800 flex justify-between items-start">
+          <div className="w-[600px] bg-gray-900 border border-gray-700 rounded-xl shadow-2xl overflow-hidden flex flex-col max-h-[80vh]" onClick={e => e.stopPropagation()}>
+            <div className="p-6 border-b border-gray-800 flex justify-between items-start flex-shrink-0">
               <div>
                 <h2 className="text-xl font-bold text-white">{selectedData.task.title}</h2>
                 <p className="text-xs text-gray-500 uppercase tracking-wider mt-1 flex items-center gap-2">
@@ -300,30 +358,77 @@ export default function WeekViewOS() {
               </div>
               <button onClick={() => setSelectedTaskInstance(null)} className="text-gray-500 hover:text-white"><X className="w-5 h-5" /></button>
             </div>
-            <div className="p-6">
-              {selectedData.task.checklist && selectedData.task.checklist.length > 0 ? (
-                <div className="space-y-3">
-                  <h3 className="text-xs font-bold text-gray-400 uppercase mb-2">Execute Procedure</h3>
-                  {selectedData.task.checklist.map(subtask => (
-                    <div key={subtask.id}
-                      className={`flex items-center gap-3 p-3 rounded border transition-all cursor-pointer ${subtask.isComplete ? 'bg-emerald-900/10 border-emerald-500/20 opacity-50' : 'bg-gray-800/50 border-gray-700 hover:bg-gray-800'}`}
-                      onClick={() => toggleSubtask(selectedData.task!.id, subtask.id)}
-                    >
-                      <div className={`w-5 h-5 rounded border flex items-center justify-center transition-all ${subtask.isComplete ? 'bg-emerald-500 border-emerald-500 text-black' : 'border-gray-500'}`}>
-                        {subtask.isComplete && <Check className="w-3 h-3" />}
+
+            <div className="flex-1 overflow-y-auto p-6">
+              {/* [NEW] Timer Control */}
+              <div className="mb-6 flex items-center justify-between p-4 bg-gray-950 rounded-lg border border-gray-800">
+                <div className="flex flex-col">
+                  <span className="text-[10px] text-gray-500 uppercase">Actual Duration</span>
+                  <span className="text-2xl font-mono font-bold text-emerald-400">
+                    {(selectedData.task.actualDuration || 0).toFixed(2)}h
+                  </span>
+                </div>
+                {activeSession?.taskId === selectedData.task.id ? (
+                  <button onClick={stopSession} className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded font-bold text-xs flex items-center gap-2">
+                    <Square className="w-3 h-3 fill-current" /> STOP
+                  </button>
+                ) : (
+                  <button onClick={() => startSession(selectedData.task!.id)} className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded font-bold text-xs flex items-center gap-2">
+                    <Play className="w-3 h-3 fill-current" /> START
+                  </button>
+                )}
+              </div>
+
+              {/* Checklist */}
+              <div className="mb-6">
+                <h3 className="text-xs font-bold text-gray-400 uppercase mb-2">Procedure</h3>
+                {selectedData.task.checklist && selectedData.task.checklist.length > 0 ? (
+                  <div className="space-y-2">
+                    {selectedData.task.checklist.map(subtask => (
+                      <div key={subtask.id}
+                        className={`flex items-center gap-3 p-3 rounded border transition-all cursor-pointer ${subtask.isComplete ? 'bg-emerald-900/10 border-emerald-500/20 opacity-50' : 'bg-gray-800/50 border-gray-700 hover:bg-gray-800'}`}
+                        onClick={() => toggleSubtask(selectedData.task!.id, subtask.id)}
+                      >
+                        <div className={`w-5 h-5 rounded border flex items-center justify-center transition-all ${subtask.isComplete ? 'bg-emerald-500 border-emerald-500 text-black' : 'border-gray-500'}`}>
+                          {subtask.isComplete && <Check className="w-3 h-3" />}
+                        </div>
+                        <span className={`text-sm ${subtask.isComplete ? 'line-through text-gray-500' : 'text-gray-200'}`}>{subtask.title}</span>
                       </div>
-                      <span className={`text-sm ${subtask.isComplete ? 'line-through text-gray-500' : 'text-gray-200'}`}>{subtask.title}</span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="text-gray-600 italic text-xs">No checklist defined.</p>
+                )}
+              </div>
+
+              {/* [NEW] Journal / Logs */}
+              <div>
+                <h3 className="text-xs font-bold text-gray-400 uppercase mb-2">Execution Logs (Journal)</h3>
+                <div className="space-y-2 mb-3">
+                  {selectedData.task.logs?.map(log => (
+                    <div key={log.id} className="text-xs border-l-2 border-gray-700 pl-3 py-1">
+                      <span className="text-gray-500 text-[9px] block">{new Date(log.timestamp).toLocaleTimeString()}</span>
+                      <span className="text-gray-300 block">{log.content}</span>
                     </div>
                   ))}
+                  {(!selectedData.task.logs || selectedData.task.logs.length === 0) && <p className="text-gray-600 italic text-xs">No logs recorded.</p>}
                 </div>
-              ) : (
-                <div className="text-center py-8 text-gray-600 italic">
-                  No detailed procedure defined for this task.
-                </div>
-              )}
+                <form onSubmit={(e) => handleLogSubmit(e, selectedData.task!.id)} className="flex gap-2">
+                  <input
+                    value={newLog}
+                    onChange={(e) => setNewLog(e.target.value)}
+                    className="flex-1 bg-gray-950 border border-gray-800 rounded px-3 py-2 text-xs text-white outline-none focus:border-emerald-500"
+                    placeholder="Add note (SOAP/Observation)..."
+                  />
+                  <button type="submit" className="p-2 bg-gray-800 hover:bg-gray-700 text-emerald-400 rounded border border-gray-700">
+                    <Send className="w-3 h-3" />
+                  </button>
+                </form>
+              </div>
             </div>
-            <div className="p-4 bg-gray-950 border-t border-gray-800 flex justify-between items-center">
-              <span className="text-xs text-gray-500">Duration: {selectedData.task.duration}h</span>
+
+            <div className="p-4 bg-gray-950 border-t border-gray-800 flex justify-between items-center flex-shrink-0">
+              <span className="text-xs text-gray-500">Planned: {selectedData.task.duration}h</span>
               <button
                 onClick={() => { toggleTaskComplete(selectedData.task!.id); setSelectedTaskInstance(null); }}
                 className={`px-4 py-2 rounded font-bold text-sm flex items-center gap-2 ${selectedData.task.isComplete ? 'bg-gray-800 text-gray-400 hover:text-white' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}`}
@@ -335,6 +440,7 @@ export default function WeekViewOS() {
         </div>
       )}
 
+      {/* ... Wizard Overlay ... */}
       {wizardStep !== 'IDLE' && (
         <div className="fixed bottom-0 left-0 right-0 z-50 bg-gray-900/95 border-t border-emerald-500/30 backdrop-blur-md p-4 flex items-center justify-between shadow-[0_-10px_40px_-10px_rgba(0,0,0,0.8)]">
           <div className="flex items-center gap-6 pl-4">
@@ -455,12 +561,21 @@ export default function WeekViewOS() {
             </button>
 
             {wizardStep === 'IDLE' && (
-              <button
-                onClick={startCommitProtocol}
-                className="flex items-center gap-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded shadow-md transition-colors ml-2"
-              >
-                <Zap className="w-3 h-3 fill-current" /> Commit Protocol
-              </button>
+              <>
+                <button
+                  onClick={startCommitProtocol}
+                  className="flex items-center gap-2 px-3 py-1.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded shadow-md transition-colors ml-2"
+                >
+                  <Zap className="w-3 h-3 fill-current" /> Commit Protocol
+                </button>
+                <button
+                  onClick={clearCompletedSchedule}
+                  className="flex items-center gap-2 px-3 py-1.5 border border-gray-700 hover:bg-gray-800 text-gray-400 text-xs font-bold rounded transition-colors"
+                  title="Clear Completed from Grid"
+                >
+                  <Eraser className="w-3 h-3" /> Clear
+                </button>
+              </>
             )}
 
             <button onClick={jumpToNow} className="flex items-center gap-2 px-3 py-1.5 bg-emerald-500/10 text-emerald-400 text-xs font-bold rounded border border-emerald-500/20 hover:bg-emerald-500/20 transition-colors">
@@ -558,7 +673,7 @@ export default function WeekViewOS() {
                           ${bgStyle}
                           flex flex-col justify-center px-2 text-xs overflow-hidden
                           group/item cursor-grab active:cursor-grabbing select-none
-                          z-10 hover:z-20 transition-all 
+                          z-10 hover:z-20 transition-all cursor-pointer
                           ${isBeingMoved ? 'opacity-30' : 'opacity-100'}
                         `}
                         style={{ left: (item.startHour - GRID_START_HOUR) * cellWidth, width: item.duration * cellWidth }}
