@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { usePOS, CoreValue } from '@/app/context/POSContext';
 import {
-  Cpu, ShieldAlert, Lock, Unlock, Save, RotateCcw,
-  Terminal, BookOpen, ChevronRight, AlertTriangle, Plus, X,
+  Cpu, ShieldAlert, Unlock, Save,
+  Terminal, BookOpen, Plus, X,
   HardDrive, Download, Upload
 } from 'lucide-react';
 

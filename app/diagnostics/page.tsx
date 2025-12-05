@@ -1,11 +1,11 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePOS, DatabaseType } from '@/app/context/POSContext';
 import {
-  Activity, Server, Cpu, HardDrive,
-  PieChart, BarChart, ArrowLeft, Zap, ShieldCheck
+  Activity, Server, Cpu,
+  ArrowLeft, ShieldCheck
 } from 'lucide-react';
 
 export default function DiagnosticsView() {

@@ -4,11 +4,11 @@ import React, { useState, useRef, useEffect } from 'react';
 import Link from 'next/link';
 import { usePOS, DatabaseType } from '@/app/context/POSContext';
 import {
-  Plus, X, Move, ZoomIn, ZoomOut, Crosshair, Database,
-  PlayCircle, Shield, Box, Check, Trash2, PanelLeft,
+  X, Move, ZoomIn, ZoomOut, Crosshair, Database,
+  PlayCircle, Shield, Box, Check, PanelLeft,
   Maximize2, Terminal, Zap, ArrowRight, Repeat,
-  ChevronRight, Lock, Unlock, AlertCircle, List, CheckCircle2, Eraser,
-  Play, Square, Clock, Send
+  Lock, List, Eraser,
+  Play, Square, Send
 } from 'lucide-react';
 
 const GRID_START_HOUR = 5;
@@ -673,7 +673,7 @@ export default function WeekViewOS() {
                           ${bgStyle}
                           flex flex-col justify-center px-2 text-xs overflow-hidden
                           group/item cursor-grab active:cursor-grabbing select-none
-                          z-10 hover:z-20 transition-all cursor-pointer
+                          z-10 hover:z-20 transition-all 
                           ${isBeingMoved ? 'opacity-30' : 'opacity-100'}
                         `}
                         style={{ left: (item.startHour - GRID_START_HOUR) * cellWidth, width: item.duration * cellWidth }}
